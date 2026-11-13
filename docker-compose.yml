@@ -1,0 +1,66 @@
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+      APP_DB_USER: ${APP_DB_USER}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./db:/db:ro
+      - ./db/docker-init.sh:/docker-entrypoint-initdb.d/00_init.sh:ro
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 60
+
+  app:
+    build: ./app
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DB_HOST: db
+      DB_PORT: "5432"
+      DB_NAME: ${POSTGRES_DB}
+      DB_USER: ${APP_DB_USER}
+      DB_PASSWORD: ${APP_DB_PASSWORD}
+      QUERIES_DIR: /queries
+    volumes:
+      - ./db/queries:/queries:ro
+    ports:
+      - "8000:8000"
+
+
+  tools:
+    build: ./app
+    profiles: ["tools"]
+    depends_on:
+      db:
+        condition: service_healthy
+    working_dir: /app
+    environment:
+      DB_HOST: db
+      DB_PORT: "5432"
+      DB_NAME: fitness_test
+      DB_USER: ${APP_DB_USER}
+      DB_PASSWORD: ${APP_DB_PASSWORD}
+      ADMIN_USER: ${POSTGRES_USER}
+      ADMIN_PASSWORD: ${POSTGRES_PASSWORD}
+      PERF_DB: fitness_perf
+      QUERIES_DIR: /queries
+      PYTHONPATH: /app
+    volumes:
+      - ./tests:/tests:ro
+      - ./scripts:/scripts:ro
+      - ./db/queries:/queries:ro
+      - ./results:/results
+    command: ["pytest", "/tests", "-v", "-p", "no:cacheprovider"]
+
+volumes:
+  pgdata:

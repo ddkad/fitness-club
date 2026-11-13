@@ -1,0 +1,70 @@
+SELECT
+  'clients' AS table_name,
+  count(*)
+FROM
+  clients
+UNION
+ALL
+SELECT
+  'client_profiles',
+  count(*)
+FROM
+  client_profiles
+UNION
+ALL
+SELECT
+  'memberships',
+  count(*)
+FROM
+  memberships
+UNION
+ALL
+SELECT
+  'payments',
+  count(*)
+FROM
+  payments
+UNION
+ALL
+SELECT
+  'classes',
+  count(*)
+FROM
+  classes
+UNION
+ALL
+SELECT
+  'bookings',
+  count(*)
+FROM
+  bookings
+UNION
+ALL
+SELECT
+  'ИТОГО операционные',
+  (
+    SELECT
+      count(*)
+    FROM
+      clients
+  ) + (
+    SELECT
+      count(*)
+    FROM
+      memberships
+  ) + (
+    SELECT
+      count(*)
+    FROM
+      payments
+  ) + (
+    SELECT
+      count(*)
+    FROM
+      classes
+  ) + (
+    SELECT
+      count(*)
+    FROM
+      bookings
+  );
