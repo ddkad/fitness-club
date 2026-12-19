@@ -47,3 +47,10 @@ fn_cancel_class(integer),
 fn_refresh_reports(),
 fn_active_membership(integer, date),
 fn_membership_used(integer) TO :"app_user";
+
+
+GRANT USAGE,
+SELECT
+    ON SEQUENCE trainers_trainer_id_seq,
+    membership_types_type_id_seq,
+    classes_class_id_seq TO :"app_user";

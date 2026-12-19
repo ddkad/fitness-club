@@ -1,0 +1,10 @@
+HashAggregate  (cost=61.64..61.68 rows=3 width=46) (actual time=0.426..0.427 rows=3 loops=1)
+  Group Key: method
+  Batches: 1  Memory Usage: 24kB
+  Buffers: shared hit=9
+  ->  Index Only Scan using idx_payments_paid_at on payments  (cost=0.29..51.63 rows=1334 width=11) (actual time=0.014..0.141 rows=1334 loops=1)
+        Index Cond: (paid_at >= (now() - '30 days'::interval))
+        Heap Fetches: 0
+        Buffers: shared hit=9
+Planning Time: 0.062 ms
+Execution Time: 0.447 ms

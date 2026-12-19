@@ -461,15 +461,61 @@ def create_class(body: ClassIn):
 @app.put("/api/classes/{class_id}")
 def update_class(class_id: PathId, body: ClassIn):
     params = _class_params(body) | {"id": class_id}
+
     with get_conn() as conn:
-        cur = conn.execute(
-            "UPDATE classes SET class_type_id = %(ct)s, trainer_id = %(tr)s, hall_id = %(h)s, "
-            "starts_at = %(st)s::timestamptz, "
-            "ends_at = %(st)s::timestamptz + make_interval(mins => "
-            "(SELECT duration_min FROM class_types WHERE class_type_id = %(ct)s)), "
-            "capacity = %(cap)s WHERE class_id = %(id)s", params)
-        if cur.rowcount == 0:
+        current = conn.execute(
+            """
+            SELECT capacity
+            FROM classes
+            WHERE class_id = %s
+            FOR UPDATE
+            """,
+            (class_id,),
+        ).fetchone()
+
+        if current is None:
             raise HTTPException(404, "Занятие не найдено")
+
+        taken = conn.execute(
+            """
+            SELECT count(*) AS n
+            FROM bookings
+            WHERE class_id = %s
+              AND status NOT IN ('cancelled')
+            """,
+            (class_id,),
+        ).fetchone()["n"]
+
+        if body.capacity < taken:
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    f"Нельзя установить вместимость {body.capacity}: "
+                    f"на занятие уже записано {taken} клиентов"
+                ),
+            )
+
+        conn.execute(
+            """
+            UPDATE classes
+            SET class_type_id = %(ct)s,
+                trainer_id = %(tr)s,
+                hall_id = %(h)s,
+                starts_at = %(st)s::timestamptz,
+                ends_at = %(st)s::timestamptz +
+                    make_interval(
+                        mins => (
+                            SELECT duration_min
+                            FROM class_types
+                            WHERE class_type_id = %(ct)s
+                        )
+                    ),
+                capacity = %(cap)s
+            WHERE class_id = %(id)s
+            """,
+            params,
+        )
+
     return {"updated": class_id}
 
 

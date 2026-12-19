@@ -5,7 +5,9 @@ from fastapi.testclient import TestClient
 
 from main import app
 
-api = TestClient(app)
+import os
+
+api = TestClient(app, headers={"X-API-Key": os.environ["API_KEY"]})
 
 
 def new_client(n):

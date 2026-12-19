@@ -95,6 +95,12 @@
   <div id="rep-table"></div>
 </section>
 
+<div class="row">
+    API-ключ:
+    <input type="password" id="api-key" autocomplete="off"
+           placeholder="Введите API_KEY">
+</div>
+
 </main>
 <script>
 const $ = s => document.querySelector(s);
@@ -105,15 +111,30 @@ const fmt = v => (typeof v === 'string' && /\d{4}-\d\d-\d\dT/.test(v))
   ? v.replace('T', ' ').slice(0, 16) : v;
 
 async function api(path, method = 'GET', body) {
-  const r = await fetch('/api' + path, {
-    method, headers: body ? {'Content-Type': 'application/json'} : {},
-    body: body ? JSON.stringify(body) : undefined });
-  const data = await r.json().catch(() => null);
-  if (!r.ok) {
-    const d = data && data.detail;
-    throw new Error(typeof d === 'string' ? d : JSON.stringify(d));
-  }
-  return data;
+    const headers = {
+        'X-API-Key': $('#api-key').value
+    };
+
+    if (body !== undefined) {
+        headers['Content-Type'] = 'application/json';
+    }
+
+    const r = await fetch('/api' + path, {
+        method,
+        headers,
+        body: body !== undefined ? JSON.stringify(body) : undefined
+    });
+
+    const data = await r.json().catch(() => null);
+
+    if (!r.ok) {
+        const d = data && data.detail;
+        throw new Error(
+            typeof d === 'string' ? d : JSON.stringify(d)
+        );
+    }
+
+    return data;
 }
 function msg(text, err) { const m = $('#msg'); m.textContent = text; m.className = err ? 'err' : 'ok'; }
 async function run(fn) { try { await fn(); } catch (e) { msg(e.message, true); } }

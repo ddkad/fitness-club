@@ -1,0 +1,41 @@
+Sort  (cost=689.58..689.86 rows=111 width=82) (actual time=3.039..3.046 rows=167 loops=1)
+  Sort Key: m.end_date, c.full_name
+  Sort Method: quicksort  Memory: 43kB
+  Buffers: shared hit=287
+  ->  Hash Join  (cost=418.15..685.81 rows=111 width=82) (actual time=1.800..2.924 rows=167 loops=1)
+        Hash Cond: (m.type_id = t.type_id)
+        Buffers: shared hit=287
+        ->  Hash Join  (cost=417.02..683.63 rows=111 width=53) (actual time=1.786..2.887 rows=167 loops=1)
+              Hash Cond: (c.client_id = m.client_id)
+              Buffers: shared hit=286
+              ->  Seq Scan on clients c  (cost=0.00..228.00 rows=10000 width=45) (actual time=0.002..0.478 rows=10000 loops=1)
+                    Buffers: shared hit=128
+              ->  Hash  (cost=415.63..415.63 rows=111 width=12) (actual time=1.779..1.779 rows=167 loops=1)
+                    Buckets: 1024  Batches: 1  Memory Usage: 16kB
+                    Buffers: shared hit=158
+                    ->  Hash Right Anti Join  (cost=105.65..415.63 rows=111 width=12) (actual time=1.755..1.766 rows=167 loops=1)
+                          Hash Cond: (nx.client_id = m.client_id)
+                          Join Filter: (nx.start_date > m.end_date)
+                          Rows Removed by Join Filter: 167
+                          Buffers: shared hit=158
+                          ->  Seq Scan on memberships nx  (cost=0.00..235.32 rows=14332 width=8) (actual time=0.002..0.698 rows=14332 loops=1)
+                                Buffers: shared hit=92
+                          ->  Hash  (cost=103.56..103.56 rows=167 width=12) (actual time=0.154..0.154 rows=167 loops=1)
+                                Buckets: 1024  Batches: 1  Memory Usage: 16kB
+                                Buffers: shared hit=66
+                                ->  Bitmap Heap Scan on memberships m  (cost=6.00..103.56 rows=167 width=12) (actual time=0.029..0.131 rows=167 loops=1)
+                                      Recheck Cond: ((end_date >= CURRENT_DATE) AND (end_date <= (CURRENT_DATE + 7)))
+                                      Heap Blocks: exact=64
+                                      Buffers: shared hit=66
+                                      ->  Bitmap Index Scan on idx_memberships_end_date  (cost=0.00..5.96 rows=167 width=0) (actual time=0.016..0.016 rows=167 loops=1)
+                                            Index Cond: ((end_date >= CURRENT_DATE) AND (end_date <= (CURRENT_DATE + 7)))
+                                            Buffers: shared hit=2
+        ->  Hash  (cost=1.06..1.06 rows=6 width=33) (actual time=0.009..0.009 rows=6 loops=1)
+              Buckets: 1024  Batches: 1  Memory Usage: 9kB
+              Buffers: shared hit=1
+              ->  Seq Scan on membership_types t  (cost=0.00..1.06 rows=6 width=33) (actual time=0.004..0.005 rows=6 loops=1)
+                    Buffers: shared hit=1
+Planning:
+  Buffers: shared hit=10
+Planning Time: 0.433 ms
+Execution Time: 3.085 ms

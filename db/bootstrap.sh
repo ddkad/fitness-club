@@ -12,10 +12,38 @@ PSQL="psql -X -q -v ON_ERROR_STOP=1"
 
 
 $PSQL -d postgres -v app_user="$APP_DB_USER" -v app_pwd="$APP_DB_PASSWORD" <<'SQL'
-SELECT format('CREATE ROLE %I LOGIN PASSWORD %L', :'app_user', :'app_pwd')
-WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :'app_user') \gexec
+SELECT format(
+    'CREATE ROLE %I LOGIN PASSWORD %L',
+    :'app_user',
+    :'app_pwd'
+)
+WHERE NOT EXISTS (
+    SELECT 1
+    FROM pg_roles
+    WHERE rolname = :'app_user'
+)
+\gexec
+
+SELECT format(
+    'ALTER ROLE %I WITH LOGIN PASSWORD %L',
+    :'app_user',
+    :'app_pwd'
+)
+\gexec
 SQL
 
+if (( CLIENTS > 0 )); then
+    $PSQL -d "$DB" \
+        -v clients="$CLIENTS" \
+        -v before="$BEFORE" \
+        -v after="$AFTER" <<'SQL'
+CALL seed_data(
+    :'clients'::integer,
+    :'before'::integer,
+    :'after'::integer
+);
+SQL
+fi
 
 exists=$(psql -X -tA -d postgres -c "SELECT 1 FROM pg_database WHERE datname = '$DB'")
 if [ "$exists" != "1" ]; then
@@ -40,3 +68,5 @@ $PSQL -d "$DB" -v app_user="$APP_DB_USER" -f "$DIR/sql/07_grants.sql"
 
 $PSQL -d "$DB" -c "ANALYZE"
 echo "База $DB готова"
+
+

@@ -1,0 +1,46 @@
+Nested Loop Left Join  (cost=9.31..1285.24 rows=146 width=131) (actual time=0.025..0.566 rows=147 loops=1)
+  Buffers: shared hit=493
+  ->  Nested Loop  (cost=0.71..26.72 rows=146 width=123) (actual time=0.015..0.160 rows=147 loops=1)
+        Buffers: shared hit=39
+        ->  Nested Loop  (cost=0.57..22.58 rows=146 width=103) (actual time=0.013..0.117 rows=147 loops=1)
+              Buffers: shared hit=33
+              ->  Nested Loop  (cost=0.43..17.14 rows=146 width=58) (actual time=0.010..0.072 rows=147 loops=1)
+                    Buffers: shared hit=17
+                    ->  Index Scan using idx_classes_starts_at on classes c  (cost=0.29..12.21 rows=146 width=46) (actual time=0.006..0.025 rows=147 loops=1)
+                          Index Cond: ((starts_at >= date_trunc('day'::text, now())) AND (starts_at < (date_trunc('day'::text, now()) + '7 days'::interval)))
+                          Buffers: shared hit=5
+                    ->  Memoize  (cost=0.14..0.24 rows=1 width=16) (actual time=0.000..0.000 rows=1 loops=147)
+                          Cache Key: c.class_type_id
+                          Cache Mode: logical
+                          Hits: 141  Misses: 6  Evictions: 0  Overflows: 0  Memory Usage: 1kB
+                          Buffers: shared hit=12
+                          ->  Index Scan using class_types_pkey on class_types ct  (cost=0.13..0.23 rows=1 width=16) (actual time=0.001..0.001 rows=1 loops=6)
+                                Index Cond: (class_type_id = c.class_type_id)
+                                Buffers: shared hit=12
+              ->  Memoize  (cost=0.14..0.24 rows=1 width=49) (actual time=0.000..0.000 rows=1 loops=147)
+                    Cache Key: c.trainer_id
+                    Cache Mode: logical
+                    Hits: 139  Misses: 8  Evictions: 0  Overflows: 0  Memory Usage: 2kB
+                    Buffers: shared hit=16
+                    ->  Index Scan using trainers_pkey on trainers tr  (cost=0.13..0.23 rows=1 width=49) (actual time=0.001..0.001 rows=1 loops=8)
+                          Index Cond: (trainer_id = c.trainer_id)
+                          Buffers: shared hit=16
+        ->  Memoize  (cost=0.14..0.24 rows=1 width=24) (actual time=0.000..0.000 rows=1 loops=147)
+              Cache Key: c.hall_id
+              Cache Mode: logical
+              Hits: 144  Misses: 3  Evictions: 0  Overflows: 0  Memory Usage: 1kB
+              Buffers: shared hit=6
+              ->  Index Scan using halls_pkey on halls h  (cost=0.13..0.23 rows=1 width=24) (actual time=0.001..0.001 rows=1 loops=3)
+                    Index Cond: (hall_id = c.hall_id)
+                    Buffers: shared hit=6
+  ->  Aggregate  (cost=8.60..8.61 rows=1 width=4) (actual time=0.002..0.003 rows=1 loops=147)
+        Buffers: shared hit=454
+        ->  Index Scan using idx_bookings_class on bookings bk  (cost=0.29..8.57 rows=12 width=0) (actual time=0.001..0.002 rows=11 loops=147)
+              Index Cond: (class_id = c.class_id)
+              Filter: ((status)::text <> 'cancelled'::text)
+              Rows Removed by Filter: 1
+              Buffers: shared hit=454
+Planning:
+  Buffers: shared hit=12
+Planning Time: 0.245 ms
+Execution Time: 0.594 ms

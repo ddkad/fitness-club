@@ -1,0 +1,10 @@
+HashAggregate  (cost=366.82..366.85 rows=3 width=46) (actual time=1.889..1.890 rows=3 loops=1)
+  Group Key: method
+  Batches: 1  Memory Usage: 24kB
+  Buffers: shared hit=106
+  ->  Seq Scan on payments  (cost=0.00..356.81 rows=1334 width=11) (actual time=1.151..1.693 rows=1334 loops=1)
+        Filter: (paid_at >= (now() - '30 days'::interval))
+        Rows Removed by Filter: 12998
+        Buffers: shared hit=106
+Planning Time: 0.054 ms
+Execution Time: 1.903 ms

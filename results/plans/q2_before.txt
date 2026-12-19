@@ -1,0 +1,38 @@
+Sort  (cost=1000.49..1000.77 rows=111 width=82) (actual time=3.473..3.481 rows=167 loops=1)
+  Sort Key: m.end_date, c.full_name
+  Sort Method: quicksort  Memory: 43kB
+  Buffers: shared hit=313
+  ->  Hash Join  (cost=729.06..996.72 rows=111 width=82) (actual time=2.231..3.358 rows=167 loops=1)
+        Hash Cond: (m.type_id = t.type_id)
+        Buffers: shared hit=313
+        ->  Hash Join  (cost=727.92..994.53 rows=111 width=53) (actual time=2.218..3.321 rows=167 loops=1)
+              Hash Cond: (c.client_id = m.client_id)
+              Buffers: shared hit=312
+              ->  Seq Scan on clients c  (cost=0.00..228.00 rows=10000 width=45) (actual time=0.002..0.511 rows=10000 loops=1)
+                    Buffers: shared hit=128
+              ->  Hash  (cost=726.54..726.54 rows=111 width=12) (actual time=2.211..2.212 rows=167 loops=1)
+                    Buckets: 1024  Batches: 1  Memory Usage: 16kB
+                    Buffers: shared hit=184
+                    ->  Hash Right Anti Join  (cost=416.56..726.54 rows=111 width=12) (actual time=2.187..2.198 rows=167 loops=1)
+                          Hash Cond: (nx.client_id = m.client_id)
+                          Join Filter: (nx.start_date > m.end_date)
+                          Rows Removed by Join Filter: 167
+                          Buffers: shared hit=184
+                          ->  Seq Scan on memberships nx  (cost=0.00..235.32 rows=14332 width=8) (actual time=0.003..0.591 rows=14332 loops=1)
+                                Buffers: shared hit=92
+                          ->  Hash  (cost=414.47..414.47 rows=167 width=12) (actual time=0.816..0.816 rows=167 loops=1)
+                                Buckets: 1024  Batches: 1  Memory Usage: 16kB
+                                Buffers: shared hit=92
+                                ->  Seq Scan on memberships m  (cost=0.00..414.47 rows=167 width=12) (actual time=0.005..0.801 rows=167 loops=1)
+                                      Filter: ((end_date >= CURRENT_DATE) AND (end_date <= (CURRENT_DATE + 7)))
+                                      Rows Removed by Filter: 14165
+                                      Buffers: shared hit=92
+        ->  Hash  (cost=1.06..1.06 rows=6 width=33) (actual time=0.008..0.009 rows=6 loops=1)
+              Buckets: 1024  Batches: 1  Memory Usage: 9kB
+              Buffers: shared hit=1
+              ->  Seq Scan on membership_types t  (cost=0.00..1.06 rows=6 width=33) (actual time=0.005..0.006 rows=6 loops=1)
+                    Buffers: shared hit=1
+Planning:
+  Buffers: shared hit=10
+Planning Time: 0.311 ms
+Execution Time: 3.507 ms

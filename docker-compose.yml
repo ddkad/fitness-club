@@ -25,7 +25,7 @@ services:
       db:
         condition: service_healthy
     environment:
-      API_KEY: ${API_KEY:-}
+      API_KEY: ${API_KEY:?Необходимо задать API_KEY в файле .env}
       DB_HOST: db
       DB_PORT: "5432"
       DB_NAME: ${POSTGRES_DB}
@@ -46,6 +46,7 @@ services:
         condition: service_healthy
     working_dir: /app
     environment:
+      API_KEY: ${API_KEY:-test-only-key}
       DB_HOST: db
       DB_PORT: "5432"
       DB_NAME: fitness_test
