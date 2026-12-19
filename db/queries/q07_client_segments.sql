@@ -1,3 +1,5 @@
+-- Название: Сегменты клиентов по тратам и активности
+
 WITH client_payments AS (
     SELECT
         m.client_id,

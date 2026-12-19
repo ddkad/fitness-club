@@ -1,4 +1,3 @@
-import json
 import os
 import statistics
 import time
@@ -14,21 +13,27 @@ CASES = [
     {
         "name": "Q1. Расписание на неделю",
         "sql": "SELECT * FROM v_class_schedule "
-               "WHERE starts_at >= date_trunc('day', now()) "
-               "AND starts_at < date_trunc('day', now()) + interval '7 days' ORDER BY starts_at",
+        "WHERE starts_at >= date_trunc('day', now()) "
+        "AND starts_at < date_trunc('day', now()) + interval '7 days' ORDER BY starts_at",
         "index": "idx_classes_starts_at",
         "create": "CREATE INDEX idx_classes_starts_at ON classes (starts_at)",
     },
     {
         "name": "Q2. Абонементы, заканчивающиеся в ближайшие 7 дней (без продления)",
-        "sql": open("/queries/q05_expiring_memberships.sql", encoding="utf-8").read(),
+        "sql": open(
+            os.path.join(
+                os.environ.get("QUERIES_DIR", "/queries"),
+                "q05_expiring_memberships.sql",
+            ),
+            encoding="utf-8",
+        ).read(),
         "index": "idx_memberships_end_date",
         "create": "CREATE INDEX idx_memberships_end_date ON memberships (end_date)",
     },
     {
         "name": "Q3. Выручка за 30 дней по способам оплаты",
         "sql": "SELECT method, count(*) AS payments, sum(amount) AS revenue FROM payments "
-               "WHERE paid_at >= now() - interval '30 days' GROUP BY method",
+        "WHERE paid_at >= now() - interval '30 days' GROUP BY method",
         "index": "idx_payments_paid_at",
         "create": "CREATE INDEX idx_payments_paid_at ON payments (paid_at) INCLUDE (method, amount)",
     },
@@ -81,7 +86,7 @@ def main():
                   for t in ("clients", "memberships", "payments", "classes", "bookings")}
         print("Объём данных:", counts)
         lines.insert(3, "Объём данных: " + ", ".join(f"{k} - {v}" for k, v in counts.items()) + ".")
-        lines.insert(4, "")
+        lines.insert(3, "")
         for n, case in enumerate(CASES, 1):
             conn.execute(f"DROP INDEX IF EXISTS {case['index']}")
             conn.execute("VACUUM ANALYZE")

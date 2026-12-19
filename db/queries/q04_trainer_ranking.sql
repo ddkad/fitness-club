@@ -1,3 +1,5 @@
+-- Название: Рейтинг тренеров по заполняемости
+
 WITH class_fill AS (
     SELECT
         c.class_id,

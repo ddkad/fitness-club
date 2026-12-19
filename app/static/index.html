@@ -98,8 +98,11 @@
 </main>
 <script>
 const $ = s => document.querySelector(s);
-const esc = v => String(v ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-const fmt = v => (typeof v === 'string' && /^\d{4}-\d\d-\d\dT/.test(v)) ? v.replace('T', ' ').slice(0, 16) : v;
+const esc = v => String(v ?? "").replace(/[&<>"]/g, c => (
+  {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]
+));
+const fmt = v => (typeof v === 'string' && /\d{4}-\d\d-\d\dT/.test(v))
+  ? v.replace('T', ' ').slice(0, 16) : v;
 
 async function api(path, method = 'GET', body) {
   const r = await fetch('/api' + path, {
@@ -118,26 +121,28 @@ async function run(fn) { try { await fn(); } catch (e) { msg(e.message, true); }
 
 function table(rows, cols, actions) {
   if (!rows.length) return '<p>Нет данных</p>';
-  let h = '<table><tr>' + cols.map(c => `<th>${esc(c[1])}</th>`).join('') + (actions ? '<th></th>' : '') + '</tr>';
+  let h = '<table><tr>' + cols.map(c => `<th>${esc(c[1])}</th>`).join('')
+        + (actions ? '<th></th>' : '') + '</tr>';
   for (const r of rows) {
-    h += '<tr>' + cols.map(c => `<td>${esc(fmt(r[c[0]]))}</td>`).join('') + (actions ? `<td>${actions(r)}</td>` : '') + '</tr>';
+    h += '<tr>' + cols.map(c => `<td>${esc(fmt(r[c[0]]))}</td>`).join('')
+      + (actions ? `<td>${actions(r)}</td>` : '') + '</tr>';
   }
   return h + '</table>';
 }
 
-document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
-  document.querySelectorAll('nav button, section').forEach(e => e.classList.remove('active'));
-  b.classList.add('active'); $('#' + b.dataset.tab).classList.add('active');
-});
+document.querySelectorAll('nav button, section').forEach(e => e.classList.remove('active'));
+b.classList.add('active');
+document.getElementById(b.dataset.tab).classList.add('active');
 
 
 async function loadSchedule() { await run(async () => {
   const d = $('#sch-date').value;
   const data = await api(`/classes?date_from=${d}&date_to=${d}&page_size=100`);
-  $('#sch-table').innerHTML = table(data.items, [['starts_at','Начало'],['class_type','Занятие'],['trainer','Тренер'],
+  $('#sch-table').innerHTML = table(data.items,
+    [['starts_at','Начало'],['class_type','Занятие'],['trainer','Тренер'],
     ['hall','Зал'],['free_seats','Свободно'],['status','Статус']],
-    r => `<button class="small" onclick="book(${r.class_id})">Записать клиента</button> ` +
-         `<button class="small" onclick="cancelClass(${r.class_id})">Отменить занятие</button>`);
+  r => `<button class="small" onclick="book(${r.class_id})">Записать клиента</button>` +
+       `<button class="small" onclick="cancelClass(${r.class_id})">Отменить занятие</button>`);
 }); }
 async function book(classId) { await run(async () => {
   const client = parseInt($('#sch-client').value);
@@ -157,8 +162,9 @@ async function loadClients() { await run(async () => {
   const q = encodeURIComponent($('#cl-search').value);
   const data = await api(`/clients?page=${clPage}&page_size=10&search=${q}`);
   $('#cl-page').textContent = `стр. ${data.page}, всего: ${data.total}`;
-  $('#cl-table').innerHTML = table(data.items, [['client_id','ID'],['full_name','ФИО'],['email','Email'],
-    ['phone','Телефон'],['registered_at','Регистрация']],
+  $('#cl-table').innerHTML = table(data.items,
+    [['client_id','ID'],['full_name','ФИО'],['email','Email'],
+     ['phone','Телефон'],['registered_at','Регистрация']],
     r => `<button class="small" onclick="deleteClient(${r.client_id})">Удалить</button>`);
 }); }
 async function createClient() { await run(async () => {

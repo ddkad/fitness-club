@@ -1,3 +1,5 @@
+-- Название: Выручка по месяцам
+
 WITH monthly AS (
     SELECT
         date_trunc('month', paid_at) :: date AS month,

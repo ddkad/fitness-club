@@ -1,3 +1,4 @@
+#!/bin/bash
 set -euo pipefail
 
 DB="$1"
@@ -16,19 +17,16 @@ WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :'app_user') \gexec
 SQL
 
 
-if ! psql -X -tA -d postgres -c "SELECT 1 FROM pg_database WHERE datname = '$DB'" | grep -q 1; then
+exists=$(psql -X -tA -d postgres -c "SELECT 1 FROM pg_database WHERE datname = '$DB'")
+if [ "$exists" != "1" ]; then
     createdb "$DB"
 fi
 
+$PSQL -d postgres -c "ALTER DATABASE \"$DB\" SET timezone = 'Europe/Moscow'"
 
 for f in 01_schema 02_reference_data 03_functions_triggers 04_seed_procedure; do
     $PSQL -d "$DB" -f "$DIR/sql/$f.sql"
 done
-
-
-if [ "$CLIENTS" -gt 0 ]; then
-    $PSQL -d "$DB" -c "CALL seed_data($CLIENTS, $BEFORE, $AFTER)"
-fi
 
 
 for f in "$DIR"/migrations/*.sql; do

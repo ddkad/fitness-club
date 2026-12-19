@@ -134,4 +134,25 @@ RETURN v_cnt;
 
 END $$;
 
+ALTER TABLE
+    classes DROP CONSTRAINT classes_hall_no_overlap,
+    DROP CONSTRAINT classes_trainer_no_overlap;
+
+ALTER TABLE
+    classes
+ADD
+    CONSTRAINT classes_hall_no_overlap EXCLUDE USING gist (
+        hall_id WITH =,
+        tstzrange(starts_at, ends_at) WITH &&
+    )
+WHERE
+    (status <> 'cancelled'),
+ADD
+    CONSTRAINT classes_trainer_no_overlap EXCLUDE USING gist (
+        trainer_id WITH =,
+        tstzrange(starts_at, ends_at) WITH &&
+    )
+WHERE
+    (status <> 'cancelled');
+
 COMMIT;

@@ -184,7 +184,7 @@ picks AS (
         k,
         m.lo + (
             abs(
-                hashtext(m.membership_id :: text || '-' || k :: text)
+                hashtext(m.membership_id :: text || '-' || k :: text) :: bigint
             ) % (m.hi - m.lo + 1)
         ) AS rn
     FROM
@@ -230,9 +230,7 @@ capped AS (
             ORDER BY
                 hashtext(client_id :: text || '/' || class_id :: text)
         ) AS pos,
-        abs(
-            hashtext(client_id :: text || '#' || class_id :: text)
-        ) % 10 AS h
+        abs(hashtext(client_id :: text || '#' || class_id :: text) :: bigint) % 10 AS h
     FROM
         uniq u
 )

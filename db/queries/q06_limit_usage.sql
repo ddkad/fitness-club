@@ -1,3 +1,5 @@
+-- Название: Использование лимита посещений
+
 SELECT
   m.membership_id,
   c.full_name,

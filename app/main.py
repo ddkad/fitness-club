@@ -3,7 +3,9 @@ import os
 import re
 from datetime import date, datetime
 from typing import Literal, Optional
-
+from decimal import Decimal
+import hmac
+from fastapi import Depends, Header
 import psycopg
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import JSONResponse
@@ -12,11 +14,29 @@ from pydantic import BaseModel, Field, field_validator
 
 from db import get_conn
 
-app = FastAPI(title="Фитнес-клуб: API", version="1.0")
+API_KEY = os.environ.get("API_KEY")
+
+if not API_KEY:
+    raise RuntimeError("Переменная окружения API_KEY не задана")
+
+
+def require_key(x_api_key: str = Header(default="")):
+    if not hmac.compare_digest(x_api_key, API_KEY):
+        raise HTTPException(
+            status_code=401, detail="Нужен корректный заголовок X-API-Key"
+        )
+
+
+app = FastAPI(
+    title="Фитнес-клуб: API", version="1.0", dependencies=[Depends(require_key)]
+)
 
 QUERIES_DIR = os.environ.get("QUERIES_DIR", "/queries")
 
+from typing import Annotated
+from fastapi import Path
 
+Id = Annotated[int, Field(ge=1, le=2_147_483_647)]
 
 @app.exception_handler(psycopg.Error)
 async def handle_db_error(request, exc: psycopg.Error):
@@ -24,11 +44,13 @@ async def handle_db_error(request, exc: psycopg.Error):
     message = exc.diag.message_primary or "Ошибка базы данных"
     if isinstance(exc, err.UniqueViolation):
         code, text = 409, "Запись с такими данными уже существует"
-    elif isinstance(exc, err.ForeignKeyViolation):
-        if "is not present" in (exc.diag.message_detail or ""):
-            code, text = 400, "Указана несуществующая связанная запись"
-        else:
-            code, text = 409, "Операция невозможна: есть связанные записи"
+    elif isinstance(exc, psycopg.errors.ForeignKeyViolation):
+        return JSONResponse(
+            status_code=409,
+            content={
+                "detail": "Нарушена связь между записями"
+            },
+        )
     elif isinstance(exc, err.CheckViolation):
         code, text = 400, f"Недопустимые данные (ограничение {exc.diag.constraint_name})"
     elif isinstance(exc, err.NotNullViolation):
@@ -41,6 +63,8 @@ async def handle_db_error(request, exc: psycopg.Error):
         code, text = 404, message
     elif isinstance(exc, (err.SerializationFailure, err.DeadlockDetected)):
         code, text = 409, "Конфликт параллельных операций, повторите запрос"
+    elif isinstance(exc, err.DataError):
+        code, text = 400, "Недопустимое значение поля"
     else:
         code, text = 500, "Внутренняя ошибка базы данных"
     return JSONResponse(status_code=code, content={"detail": text})
@@ -56,18 +80,27 @@ def fetch_one(sql, params=None):
         return conn.execute(sql, params).fetchone()
 
 
-def paginate(source, select, where, params, sort_map, sort, order, page, page_size):
+def paginate(
+    source, select, where, params, sort_map, sort, order, page, page_size, tie_breaker
+):
     if sort not in sort_map:
         raise HTTPException(400, f"Сортировка возможна по: {', '.join(sort_map)}")
+
     where_sql = ("WHERE " + " AND ".join(where)) if where else ""
     direction = "DESC" if order == "desc" else "ASC"
+
     with get_conn() as conn:
-        total = conn.execute(f"SELECT count(*) AS n FROM {source} {where_sql}", params).fetchone()["n"]
+        total = conn.execute(
+            f"SELECT count(*) AS n FROM {source} {where_sql}", params
+        ).fetchone()["n"]
+
         rows = conn.execute(
             f"SELECT {select} FROM {source} {where_sql} "
-            f"ORDER BY {sort_map[sort]} {direction}, 1 LIMIT %(limit)s OFFSET %(offset)s",
+            f"ORDER BY {sort_map[sort]} {direction}, {tie_breaker} "
+            f"LIMIT %(limit)s OFFSET %(offset)s",
             {**params, "limit": page_size, "offset": (page - 1) * page_size},
         ).fetchall()
+
     return {"items": rows, "total": total, "page": page, "page_size": page_size}
 
 
@@ -85,6 +118,11 @@ class ClientIn(BaseModel):
     birth_date: date
     emergency_contact: Optional[str] = Field(default=None, max_length=100)
 
+    @field_validator("email", mode="before")
+    @classmethod
+    def normalize_email(cls, v):
+        return v.strip().lower() if isinstance(v, str) else v
+    
     @field_validator("birth_date")
     @classmethod
     def not_future(cls, v):
@@ -92,43 +130,71 @@ class ClientIn(BaseModel):
             raise ValueError("дата рождения не может быть в будущем")
         return v
 
+    @field_validator("full_name", mode="before")
+    @classmethod
+    def normalize_name(cls, v):
+        if isinstance(v, str):
+            v = " ".join(v.split())
+        return v
+
 
 class TrainerIn(BaseModel):
     full_name: str = Field(min_length=3, max_length=100)
     phone: str = Field(pattern=PHONE)
-    class_type_ids: list[int] = []
+    class_type_ids: list[Id] = Field(default_factory=list)
+
+    @field_validator("full_name", mode="before")
+    @classmethod
+    def normalize_name(cls, v):
+        if isinstance(v, str):
+            v = " ".join(v.split())
+        return v
+
+    @field_validator("class_type_ids")
+    @classmethod
+    def unique_class_types(cls, v):
+        if len(v) != len(set(v)):
+            raise ValueError("Виды занятий не должны повторяться")
+        return v
 
 
 class MembershipTypeIn(BaseModel):
     name: str = Field(min_length=2, max_length=60)
     duration_days: int = Field(gt=0)
-    price: float = Field(gt=0)
-    visits_limit: Optional[int] = Field(default=None, gt=0)
+    price: Decimal = Field(gt=0, max_digits=10, decimal_places=2)
+    visits_limit: Optional[Id] = None
 
 
 class ClassIn(BaseModel):
-    class_type_id: int
-    trainer_id: int
-    hall_id: int
+    class_type_id: Id
+    trainer_id: Id
+    hall_id: Id
     starts_at: datetime
     capacity: int = Field(gt=0)
 
+    @field_validator("starts_at")
+    @classmethod
+    def validate_timezone(cls, v):
+        if v.tzinfo is None or v.utcoffset() is None:
+            raise ValueError("Необходимо указать часовой пояс")
+        return v
 
 class MembershipIn(BaseModel):
-    client_id: int
-    type_id: int
+    client_id: Id
+    type_id: Id
     start_date: Optional[date] = None
     method: Literal["card", "cash", "transfer"]
 
 
 class BookingIn(BaseModel):
-    client_id: int
-    class_id: int
+    client_id: Id
+    class_id: Id
 
 
 class MarkIn(BaseModel):
     status: Literal["attended", "missed"]
 
+PathId = Annotated[int, Path(ge=1, le=2_147_483_647)]
 
 
 @app.get("/api/health")
@@ -157,13 +223,22 @@ def list_clients(search: Optional[str] = None, sort: str = "full_name", order: s
     if search:
         where.append("(c.full_name ILIKE %(q)s OR c.email ILIKE %(q)s OR c.phone LIKE %(q)s)")
         params["q"] = f"%{search}%"
-    return paginate("clients c",
-                    "c.client_id, c.full_name, c.email, c.phone, c.registered_at",
-                    where, params, CLIENT_SORT, sort, order, page, page_size)
+    return paginate(
+        "clients c",
+        "c.client_id, c.full_name, c.email, c.phone, c.registered_at",
+        where,
+        params,
+        CLIENT_SORT,
+        sort,
+        order,
+        page,
+        page_size,
+        "c.client_id",
+    )
 
 
 @app.get("/api/clients/{client_id}")
-def get_client(client_id: int):
+def get_client(client_id: PathId):
     row = fetch_one(
         "SELECT c.client_id, c.full_name, c.email, c.phone, c.registered_at, "
         "p.birth_date, p.emergency_contact "
@@ -181,19 +256,28 @@ def create_client(body: ClientIn):
 
 
 @app.put("/api/clients/{client_id}")
-def update_client(client_id: int, body: ClientIn):
+def update_client(client_id: PathId, body: ClientIn):
     with get_conn() as conn:
         cur = conn.execute("UPDATE clients SET full_name = %s, email = %s, phone = %s WHERE client_id = %s",
                            (body.full_name, body.email, body.phone, client_id))
         if cur.rowcount == 0:
             raise HTTPException(404, "Клиент не найден")
-        conn.execute("UPDATE client_profiles SET birth_date = %s, emergency_contact = %s WHERE client_id = %s",
-                     (body.birth_date, body.emergency_contact, client_id))
+        conn.execute(
+            """
+    INSERT INTO client_profiles (client_id, birth_date, emergency_contact)
+    VALUES (%s, %s, %s)
+    ON CONFLICT (client_id)
+    DO UPDATE SET
+        birth_date = EXCLUDED.birth_date,
+        emergency_contact = EXCLUDED.emergency_contact
+    """,
+            (client_id, body.birth_date, body.emergency_contact),
+        )
     return {"updated": client_id}
 
 
 @app.delete("/api/clients/{client_id}")
-def delete_client(client_id: int):
+def delete_client(client_id: PathId):
     with get_conn() as conn:
         cur = conn.execute("DELETE FROM clients WHERE client_id = %s", (client_id,))
         if cur.rowcount == 0:
@@ -217,10 +301,38 @@ def list_trainers():
 
 
 def _save_specializations(conn, trainer_id, ids):
-    conn.execute("DELETE FROM trainer_class_types WHERE trainer_id = %s", (trainer_id,))
+    bad = conn.execute(
+        """
+        SELECT 1
+        FROM classes
+        WHERE trainer_id = %s
+          AND status = 'scheduled'
+          AND starts_at > now()
+          AND class_type_id <> ALL(%s::int[])
+        LIMIT 1
+        """,
+        (trainer_id, ids),
+    ).fetchone()
+
+    if bad:
+        raise HTTPException(
+            status_code=409,
+            detail="У тренера есть будущие занятия по этому виду",
+        )
+
+    conn.execute(
+        "DELETE FROM trainer_class_types WHERE trainer_id = %s",
+        (trainer_id,),
+    )
+
     if ids:
-        conn.execute("INSERT INTO trainer_class_types (trainer_id, class_type_id) "
-                     "SELECT %s, unnest(%s::int[])", (trainer_id, ids))
+        conn.execute(
+            """
+            INSERT INTO trainer_class_types (trainer_id, class_type_id)
+            SELECT %s, unnest(%s::int[])
+            """,
+            (trainer_id, ids),
+        )
 
 
 @app.post("/api/trainers", status_code=201)
@@ -233,7 +345,7 @@ def create_trainer(body: TrainerIn):
 
 
 @app.put("/api/trainers/{trainer_id}")
-def update_trainer(trainer_id: int, body: TrainerIn):
+def update_trainer(trainer_id: PathId, body: TrainerIn):
     with get_conn() as conn:
         cur = conn.execute("UPDATE trainers SET full_name = %s, phone = %s WHERE trainer_id = %s",
                            (body.full_name, body.phone, trainer_id))
@@ -244,7 +356,7 @@ def update_trainer(trainer_id: int, body: TrainerIn):
 
 
 @app.delete("/api/trainers/{trainer_id}")
-def delete_trainer(trainer_id: int):
+def delete_trainer(trainer_id: PathId):
     with get_conn() as conn:
         cur = conn.execute("DELETE FROM trainers WHERE trainer_id = %s", (trainer_id,))
         if cur.rowcount == 0:
@@ -267,7 +379,7 @@ def create_membership_type(body: MembershipTypeIn):
 
 
 @app.put("/api/membership-types/{type_id}")
-def update_membership_type(type_id: int, body: MembershipTypeIn):
+def update_membership_type(type_id: PathId, body: MembershipTypeIn):
     with get_conn() as conn:
         cur = conn.execute("UPDATE membership_types SET name = %s, duration_days = %s, price = %s, "
                            "visits_limit = %s WHERE type_id = %s",
@@ -278,7 +390,7 @@ def update_membership_type(type_id: int, body: MembershipTypeIn):
 
 
 @app.delete("/api/membership-types/{type_id}")
-def delete_membership_type(type_id: int):
+def delete_membership_type(type_id: PathId):
     with get_conn() as conn:
         cur = conn.execute("DELETE FROM membership_types WHERE type_id = %s", (type_id,))
         if cur.rowcount == 0:
@@ -293,11 +405,16 @@ CLASS_SORT = {"starts_at": "starts_at", "free_seats": "free_seats",
 
 @app.get("/api/classes")
 def list_classes(date_from: Optional[date] = None, date_to: Optional[date] = None,
-                 trainer_id: Optional[int] = None, class_type_id: Optional[int] = None,
-                 hall_id: Optional[int] = None, only_free: bool = False,
+                 trainer_id: Optional[Id] = None, class_type_id: Optional[Id] = None,
+                 hall_id: Optional[Id] = None, only_free: bool = False,
                  sort: str = "starts_at", order: str = Order,
                  page: int = Page, page_size: int = PageSize):
     where, params = [], {}
+    if date_from and date_to and date_from > date_to:
+        raise HTTPException(
+            422,
+            "Начальная дата не может быть позже конечной"
+        )
     if date_from:
         where.append("starts_at >= %(date_from)s::date")
         params["date_from"] = date_from
@@ -310,9 +427,18 @@ def list_classes(date_from: Optional[date] = None, date_to: Optional[date] = Non
             params[name] = value
     if only_free:
         where.append("free_seats > 0 AND status = 'scheduled'")
-    return paginate("v_class_schedule",
-                    "class_id, starts_at, ends_at, status, class_type, trainer, hall, capacity, taken, free_seats",
-                    where, params, CLASS_SORT, sort, order, page, page_size)
+    return paginate(
+        "v_class_schedule",
+        "class_id, starts_at, ends_at, status, class_type, trainer, hall, capacity, taken, free_seats",
+        where,
+        params,
+        CLASS_SORT,
+        sort,
+        order,
+        page,
+        page_size,
+        "class_id",
+    )
 
 
 CLASS_INSERT = ("INSERT INTO classes (class_type_id, trainer_id, hall_id, starts_at, ends_at, capacity) "
@@ -333,7 +459,7 @@ def create_class(body: ClassIn):
 
 
 @app.put("/api/classes/{class_id}")
-def update_class(class_id: int, body: ClassIn):
+def update_class(class_id: PathId, body: ClassIn):
     params = _class_params(body) | {"id": class_id}
     with get_conn() as conn:
         cur = conn.execute(
@@ -348,7 +474,7 @@ def update_class(class_id: int, body: ClassIn):
 
 
 @app.delete("/api/classes/{class_id}")
-def delete_class(class_id: int):
+def delete_class(class_id: PathId):
     with get_conn() as conn:
         cur = conn.execute("DELETE FROM classes WHERE class_id = %s", (class_id,))
         if cur.rowcount == 0:
@@ -357,7 +483,7 @@ def delete_class(class_id: int):
 
 
 @app.post("/api/classes/{class_id}/cancel")
-def cancel_class(class_id: int):
+def cancel_class(class_id: PathId):
     return fetch_one("SELECT fn_cancel_class(%s) AS cancelled_bookings", (class_id,))
 
 
@@ -366,7 +492,7 @@ MEMBERSHIP_SORT = {"start_date": "start_date", "end_date": "end_date", "client":
 
 
 @app.get("/api/memberships")
-def list_memberships(client_id: Optional[int] = None, active_only: bool = False,
+def list_memberships(client_id: Optional[Id] = None, active_only: bool = False,
                      sort: str = "start_date", order: str = Order,
                      page: int = Page, page_size: int = PageSize):
     where, params = [], {}
@@ -375,10 +501,19 @@ def list_memberships(client_id: Optional[int] = None, active_only: bool = False,
         params["client_id"] = client_id
     if active_only:
         where.append("is_active")
-    return paginate("v_membership_status",
-                    "membership_id, client_id, client, membership_type, start_date, end_date, "
-                    "visits_limit, used, remaining, is_active",
-                    where, params, MEMBERSHIP_SORT, sort, order, page, page_size)
+    return paginate(
+        "v_membership_status",
+        "membership_id, client_id, client, membership_type, start_date, end_date, "
+        "visits_limit, used, remaining, is_active",
+        where,
+        params,
+        MEMBERSHIP_SORT,
+        sort,
+        order,
+        page,
+        page_size,
+        "membership_id",
+    )
 
 
 @app.post("/api/memberships", status_code=201)
@@ -395,7 +530,7 @@ BOOKING_SORT = {"starts_at": "cl.starts_at", "booked_at": "b.booked_at", "status
 
 
 @app.get("/api/bookings")
-def list_bookings(client_id: Optional[int] = None, class_id: Optional[int] = None,
+def list_bookings(client_id: Optional[Id] = None, class_id: Optional[Id] = None,
                   status: Optional[Literal["booked", "attended", "missed", "cancelled"]] = None,
                   sort: str = "starts_at", order: str = Order,
                   page: int = Page, page_size: int = PageSize):
@@ -404,11 +539,19 @@ def list_bookings(client_id: Optional[int] = None, class_id: Optional[int] = Non
         if value is not None:
             where.append(f"b.{name} = %({name})s")
             params[name] = value
-    return paginate(BOOKING_SOURCE,
-                    "b.booking_id, b.client_id, c.full_name AS client, b.class_id, "
-                    "ct.name AS class_type, cl.starts_at, b.status, b.booked_at",
-                    where, params, BOOKING_SORT, sort, order, page, page_size)
-
+    return paginate(
+        BOOKING_SOURCE,
+        "b.booking_id, b.client_id, c.full_name AS client, b.class_id, "
+        "ct.name AS class_type, cl.starts_at, b.status, b.booked_at",
+        where,
+        params,
+        BOOKING_SORT,
+        sort,
+        order,
+        page,
+        page_size,
+        "b.booking_id",
+    )
 
 @app.post("/api/bookings", status_code=201)
 def book_class(body: BookingIn):
@@ -416,16 +559,15 @@ def book_class(body: BookingIn):
 
 
 @app.post("/api/bookings/{booking_id}/cancel")
-def cancel_booking(booking_id: int):
+def cancel_booking(booking_id: PathId):
     fetch_one("SELECT fn_cancel_booking(%s)", (booking_id,))
     return {"cancelled": booking_id}
 
 
 @app.post("/api/bookings/{booking_id}/mark")
-def mark_booking(booking_id: int, body: MarkIn):
+def mark_booking(booking_id: PathId, body: MarkIn):
     fetch_one("SELECT fn_mark_booking(%s, %s)", (booking_id, body.status))
     return {"marked": booking_id, "status": body.status}
-
 
 
 def _report_files():
@@ -475,5 +617,6 @@ def audit(table_name: Optional[str] = None, limit: int = Query(50, ge=1, le=500)
         "ORDER BY audit_id DESC LIMIT %(l)s", {"t": table_name, "l": limit})
 
 
-app.mount("/", StaticFiles(directory=os.path.join(os.path.dirname(__file__), "static"), html=True),
-          name="static")
+STATIC_DIR = os.path.join(os.path.dirname(__file__), "static")
+if os.path.isdir(STATIC_DIR):
+    app.mount("/", StaticFiles(directory=STATIC_DIR, html=True), name="static")

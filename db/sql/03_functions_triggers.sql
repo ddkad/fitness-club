@@ -169,6 +169,15 @@ WHERE
     class_id = NEW.class_id
     AND status <> 'cancelled';
 
+IF v_taken > 0
+AND (
+    NEW.starts_at <> OLD.starts_at
+    OR NEW.ends_at <> OLD.ends_at
+    OR NEW.class_type_id <> OLD.class_type_id
+) THEN RAISE EXCEPTION 'Нельзя менять время или вид занятия, на которое уже есть записи; отмените занятие';
+
+END IF;
+
 IF NEW.capacity < v_taken THEN RAISE EXCEPTION 'Нельзя уменьшить вместимость до %: уже есть % записей',
 NEW.capacity,
 v_taken;
@@ -226,7 +235,7 @@ END IF;
 INSERT INTO
     clients (full_name, email, phone)
 VALUES
-    (p_full_name, p_email, p_phone) RETURNING client_id INTO v_id;
+    (trim(p_full_name), lower(trim(p_email)), p_phone) RETURNING client_id INTO v_id;
 
 INSERT INTO
     client_profiles (client_id, birth_date, emergency_contact)

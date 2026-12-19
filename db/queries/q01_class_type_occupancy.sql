@@ -1,3 +1,5 @@
+-- Название: Заполняемость по видам занятий
+
 SELECT
   ct.name AS class_type,
   count(*) AS classes_count,

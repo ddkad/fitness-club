@@ -1,3 +1,5 @@
+-- Название: Пиковые слоты расписания
+
 WITH class_taken AS (
     SELECT
         c.class_id,
