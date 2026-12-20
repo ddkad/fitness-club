@@ -11,7 +11,7 @@ from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator
-
+from contextlib import asynccontextmanager
 from db import get_conn
 
 API_KEY = os.environ.get("API_KEY")
@@ -27,8 +27,18 @@ def require_key(x_api_key: str = Header(default="")):
         )
 
 
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    with get_conn() as conn:
+        conn.execute("CALL extend_class_schedule(%s)", (90,))
+    yield
+
+
 app = FastAPI(
-    title="Фитнес-клуб: API", version="1.0", dependencies=[Depends(require_key)]
+    title="Фитнес-клуб: API",
+    version="1.0",
+    dependencies=[Depends(require_key)],
+    lifespan=lifespan,
 )
 
 QUERIES_DIR = os.environ.get("QUERIES_DIR", "/queries")
