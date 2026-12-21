@@ -1,3 +1,4 @@
+
 CREATE
 OR REPLACE PROCEDURE seed_data(
     p_clients integer,

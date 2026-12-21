@@ -1,3 +1,4 @@
+
 CREATE TABLE clients_import (
     row_id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     full_name text,

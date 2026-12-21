@@ -1,3 +1,4 @@
+
 CREATE VIEW v_class_schedule AS
 SELECT
     c.class_id,

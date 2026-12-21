@@ -11,19 +11,26 @@ from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator
+
 from contextlib import asynccontextmanager
 from db import get_conn
 
+from typing import Annotated
+from fastapi import Path
+
+from db import get_conn
+from utils import fetch_all, fetch_one
+
+# Получение переменной среды
 API_KEY = os.environ.get("API_KEY")
 
 if not API_KEY:
     raise RuntimeError("Переменная окружения API_KEY не задана")
 
-
 def require_key(x_api_key: str = Header(default="")):
     if not hmac.compare_digest(x_api_key, API_KEY):
         raise HTTPException(
-            status_code=401, detail="Нужен корректный заголовок X-API-Key"
+            status_code=401, detail="Нужен корректный X-API-Key"
         )
 
 
@@ -34,6 +41,7 @@ async def lifespan(app: FastAPI):
     yield
 
 
+# Создание эксземпляра приложения
 app = FastAPI(
     title="Фитнес-клуб: API",
     version="1.0",
@@ -42,9 +50,6 @@ app = FastAPI(
 )
 
 QUERIES_DIR = os.environ.get("QUERIES_DIR", "/queries")
-
-from typing import Annotated
-from fastapi import Path
 
 Id = Annotated[int, Field(ge=1, le=2_147_483_647)]
 
@@ -79,17 +84,6 @@ async def handle_db_error(request, exc: psycopg.Error):
         code, text = 500, "Внутренняя ошибка базы данных"
     return JSONResponse(status_code=code, content={"detail": text})
 
-
-def fetch_all(sql, params=None):
-    with get_conn() as conn:
-        return conn.execute(sql, params).fetchall()
-
-
-def fetch_one(sql, params=None):
-    with get_conn() as conn:
-        return conn.execute(sql, params).fetchone()
-
-
 def paginate(
     source, select, where, params, sort_map, sort, order, page, page_size, tie_breaker
 ):
@@ -97,7 +91,10 @@ def paginate(
         raise HTTPException(400, f"Сортировка возможна по: {', '.join(sort_map)}")
 
     where_sql = ("WHERE " + " AND ".join(where)) if where else ""
-    direction = "DESC" if order == "desc" else "ASC"
+    if order.upper() in ["DESC", "ASC"]:
+        direction = order.upper()
+    else:
+        raise HTTPException(400, f"Направление сортировки возможно лишь по: desc или asc")
 
     with get_conn() as conn:
         total = conn.execute(
@@ -113,10 +110,10 @@ def paginate(
 
     return {"items": rows, "total": total, "page": page, "page_size": page_size}
 
-
 Page = Query(1, ge=1)
 PageSize = Query(20, ge=1, le=100)
 Order = Query("asc", pattern="^(asc|desc)$")
+
 PHONE = r"^\+?[0-9]{10,15}$"
 EMAIL = r"^[^@\s]+@[^@\s]+\.[^@\s]+$"
 
@@ -222,13 +219,20 @@ def class_types():
     return fetch_all("SELECT class_type_id, name, duration_min FROM class_types ORDER BY name")
 
 
-
-CLIENT_SORT = {"full_name": "c.full_name", "registered_at": "c.registered_at", "client_id": "c.client_id"}
-
+CLIENT_SORT = {
+    "full_name": "c.full_name",
+    "registered_at": "c.registered_at",
+    "client_id": "c.client_id"
+}
 
 @app.get("/api/clients")
-def list_clients(search: Optional[str] = None, sort: str = "full_name", order: str = Order,
-                 page: int = Page, page_size: int = PageSize):
+def list_clients(
+        search: Optional[str] = None,
+        sort: str = "full_name",
+        order: str = Order,
+        page: int = Page,
+        page_size: int = PageSize
+    ):
     where, params = [], {}
     if search:
         where.append("(c.full_name ILIKE %(q)s OR c.email ILIKE %(q)s OR c.phone LIKE %(q)s)")
