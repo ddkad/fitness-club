@@ -59,8 +59,9 @@ VALUES
         DATE '2024-01-15'
     );
 
-INSERT INTO
-    trainer_class_types (trainer_id, class_type_id)
+INSERT INTO trainer_class_types (trainer_id, class_type_id)
+-- Тренер 1 (Иванова М.С.) -> Йога (1)
+-- Вернет (1, 1)
 SELECT
     trainer_id,
     ((trainer_id - 1) % 6) + 1
@@ -68,11 +69,17 @@ FROM
     trainers
 UNION
 ALL
+-- Тренер 1 (Иванова М.С.) -> Пилатес (2)
+-- Вернет (1, 2)
 SELECT
     trainer_id,
     (trainer_id % 6) + 1
 FROM
     trainers;
+
+
+
+
 
 INSERT INTO
     membership_types (name, duration_days, price, visits_limit)

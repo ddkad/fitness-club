@@ -1,23 +1,9 @@
-import glob
-import os
+
 from datetime import date
 
 import pytest
 
-from helpers import make_class, make_client
-
-
-def run_query(db, prefix):
-    path = glob.glob(os.path.join(os.environ.get("QUERIES_DIR", "/queries"), prefix + "_*.sql"))[0]
-    with open(path, encoding="utf-8") as fh:
-        return db.execute(fh.read()).fetchall()
-
-
-def membership(db, client, start, end, type_id=4):
-    return db.execute("INSERT INTO memberships (client_id, type_id, start_date, end_date) "
-                      "VALUES (%s, %s, %s, %s) RETURNING membership_id",
-                      (client, type_id, start, end)).fetchone()["membership_id"]
-
+from helpers import make_class, make_client, run_query, membership
 
 def test_q01_class_type_occupancy(db):
     c1, c2 = make_client(db, 1), make_client(db, 2)
@@ -26,12 +12,14 @@ def test_q01_class_type_occupancy(db):
     m2 = db.execute("INSERT INTO memberships (client_id, type_id, start_date, end_date) "
                     "VALUES (%s, 4, current_date - 10, current_date + 20) RETURNING membership_id", (c2,)).fetchone()["membership_id"]
     a = make_class(db, -48, capacity=4)
-    b = make_class(db, -72, capacity=4) 
+    b = make_class(db, -172, capacity=4) 
+
     ins = "INSERT INTO bookings (client_id, class_id, membership_id, status) VALUES (%s, %s, %s, %s)"
     db.execute(ins, (c1, a, m1, "attended"))
     db.execute(ins, (c2, a, m2, "attended"))
     db.execute(ins, (c1, b, m1, "attended"))
-    db.execute(ins, (c2, b, m2, "cancelled")) 
+    db.execute(ins, (c2, b, m2, "cancelled"))
+    
     rows = run_query(db, "q01")
     assert len(rows) == 1
     r = rows[0]

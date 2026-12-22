@@ -54,8 +54,11 @@ services:
       DB_PASSWORD: ${APP_DB_PASSWORD}
       ADMIN_USER: ${POSTGRES_USER}
       ADMIN_PASSWORD: ${POSTGRES_PASSWORD}
+# perfomance db - производительность запросов
       PERF_DB: fitness_perf
+# sql файлы запросов к БД
       QUERIES_DIR: /queries
+# Переменная, которая обозначает, где находятся файлы python
       PYTHONPATH: /app
     volumes:
       - ./tests:/tests:ro

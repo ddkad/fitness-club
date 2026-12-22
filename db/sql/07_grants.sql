@@ -1,4 +1,4 @@
-
+-- забрали все права
 REVOKE ALL ON ALL TABLES IN SCHEMA public
 FROM
     PUBLIC;
@@ -9,6 +9,7 @@ FROM
 
 GRANT USAGE ON SCHEMA public TO :"app_user";
 
+-- даем доступ на чтение всех таблиц и view, кроме данных которые должны проверяться перед вставкой
 GRANT
 SELECT
     ON clients,
@@ -28,11 +29,8 @@ SELECT
     mv_monthly_revenue TO :"app_user";
 
 GRANT
-INSERT
-,
-UPDATE
-,
-    DELETE ON clients,
+INSERT, UPDATE, DELETE 
+    ON clients,
     client_profiles,
     trainers,
     trainer_class_types,
@@ -49,9 +47,9 @@ fn_refresh_reports(),
 fn_active_membership(integer, date),
 fn_membership_used(integer) TO :"app_user";
 
-
-GRANT USAGE,
-SELECT
+-- Даем права на просмотр и чтение для таблиц ниже для возможности вставки для приложения в связи с использованием автоинкремента.
+-- для остальных таблиц это право не выдается, потому что вставка в них идет через функции/ права уже покрыты другими грантами.
+GRANT USAGE, SELECT
     ON SEQUENCE trainers_trainer_id_seq,
     membership_types_type_id_seq,
     classes_class_id_seq TO :"app_user";

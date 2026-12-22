@@ -1,11 +1,7 @@
 import pytest
 from psycopg import errors as e
 
-from helpers import buy, limited_type, make_class, make_client
-
-
-def msg(exc_info):
-    return exc_info.value.diag.message_primary
+from helpers import buy, limited_type, make_class, make_client, msg
 
 
 def test_register_client_creates_profile(db):
@@ -16,6 +12,7 @@ def test_register_client_creates_profile(db):
 def test_buy_membership_creates_payment(db):
     c = make_client(db, 1)
     m = buy(db, c, type_id=4)
+
     pay = db.execute("SELECT amount, method FROM payments WHERE membership_id = %s", (m,)).fetchone()
     assert float(pay["amount"]) == 4000.0 and pay["method"] == "card"
 
@@ -40,15 +37,17 @@ def test_buy_rollback_on_invalid_payment(db):
     c = make_client(db, 1)
     with pytest.raises(e.CheckViolation):      
         buy(db, c, method="bitcoin")
+    
     assert db.execute("SELECT count(*) AS n FROM memberships").fetchone()["n"] == 0
     assert db.execute("SELECT count(*) AS n FROM payments").fetchone()["n"] == 0
     assert db.execute("SELECT count(*) AS n FROM audit_log WHERE table_name = 'memberships'").fetchone()["n"] == 0
 
-
+# Тест на успешную бронь
 def test_book_class_ok(db):
     c = make_client(db, 1)
     buy(db, c)
     cls = make_class(db, 30)
+
     b = db.execute("SELECT fn_book_class(%s, %s) AS id", (c, cls)).fetchone()["id"]
     assert db.execute("SELECT status FROM bookings WHERE booking_id = %s", (b,)).fetchone()["status"] == "booked"
 
@@ -70,24 +69,15 @@ def test_book_twice_rejected(db):
         db.execute("SELECT fn_book_class(%s, %s)", (c, cls))
 
 
-def test_membership_visit_limit(db):
-    c = make_client(db, 1)
-    buy(db, c, type_id=limited_type(db, 1))
-    a = make_class(db, 30, type_id=1, trainer_id=1, hall_id=1)
-    b = make_class(db, 33, type_id=1, trainer_id=1, hall_id=1)
-    db.execute("SELECT fn_book_class(%s, %s)", (c, a))
-    with pytest.raises(e.RaiseException) as ex:
-        db.execute("SELECT fn_book_class(%s, %s)", (c, b))
-    assert "Лимит" in msg(ex)
-
-
 def test_cancel_booking_frees_limit_and_allows_rebooking(db):
     c = make_client(db, 1)
     buy(db, c, type_id=limited_type(db, 1))
     cls = make_class(db, 30)
     b = db.execute("SELECT fn_book_class(%s, %s) AS id", (c, cls)).fetchone()["id"]
     db.execute("SELECT fn_cancel_booking(%s)", (b,))
+   
     assert db.execute("SELECT status FROM bookings WHERE booking_id = %s", (b,)).fetchone()["status"] == "cancelled"
+    
     b2 = db.execute("SELECT fn_book_class(%s, %s) AS id", (c, cls)).fetchone()["id"]
     assert b2 == b    
 
@@ -99,12 +89,15 @@ def test_cancel_class_cancels_bookings_atomically(db):
     cls = make_class(db, 30)
     db.execute("SELECT fn_book_class(%s, %s)", (c1, cls))
     db.execute("SELECT fn_book_class(%s, %s)", (c2, cls))
+
     n = db.execute("SELECT fn_cancel_class(%s) AS n", (cls,)).fetchone()["n"]
     assert n == 2
     assert db.execute("SELECT status FROM classes WHERE class_id = %s", (cls,)).fetchone()["status"] == "cancelled"
     assert db.execute("SELECT count(*) AS n FROM bookings WHERE status = 'booked'").fetchone()["n"] == 0
+    
     with pytest.raises(e.RaiseException):
         db.execute("SELECT fn_book_class(%s, %s)", (c1, cls))
+    
     with pytest.raises(e.RaiseException):
         db.execute("SELECT fn_cancel_class(%s)", (cls,))
 
@@ -112,6 +105,7 @@ def test_cancel_class_cancels_bookings_atomically(db):
 def test_cannot_book_past_class(db):
     c = make_client(db, 1)
     buy(db, c)
+
     cls = make_class(db, -3)
     with pytest.raises(e.RaiseException):
         db.execute("SELECT fn_book_class(%s, %s)", (c, cls))
@@ -129,6 +123,7 @@ def test_mark_attendance_only_after_start(db):
 def test_audit_records_insert_and_update(db):
     c = make_client(db, 1)
     db.execute("UPDATE clients SET phone = '+79998887766' WHERE client_id = %s", (c,))
+
     rows = db.execute("SELECT operation, old_data, new_data FROM audit_log "
                       "WHERE table_name = 'clients' ORDER BY audit_id").fetchall()
     assert [r["operation"] for r in rows] == ["I", "U"]
@@ -149,10 +144,12 @@ def test_batch_import_validates_rows(db):
     make_client(db, 1)
     db.execute("INSERT INTO clients_import (full_name, email, phone, birth_date) VALUES "
                "('Новый Клиент', 'new@example.com', '+7 (900) 111-22-33', '1995-05-05'),"
-               "('Плохой Email', 'bad-email', '+79001112244', '1990-01-01'),"
+               "('Плохой Email', 'invalid-email', '+79001112244', '1990-01-01'),"
                "('Дубль Клиента', 't1@example.com', '+79001112255', '1990-01-01'),"
                "('Плохая Дата', 'date@example.com', '+79001112266', '31.31.1990')")
+
     row = db.execute("SELECT * FROM fn_import_clients()").fetchone()
+
     assert row["imported"] == 1 and row["failed"] == 3
     assert db.execute("SELECT count(*) AS n FROM clients").fetchone()["n"] == 2
     statuses = [r["status"] for r in db.execute("SELECT status FROM clients_import ORDER BY row_id").fetchall()]

@@ -1,4 +1,4 @@
-"""REST API фитнес-клуба."""
+# REST API фитнес-клуба.
 import os
 import re
 from datetime import date, datetime
@@ -36,8 +36,8 @@ def require_key(x_api_key: str = Header(default="")):
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    with get_conn() as conn:
-        conn.execute("CALL extend_class_schedule(%s)", (90,))
+    # with get_conn() as conn:
+    #     conn.execute("CALL extend_class_schedule(%s)", (90,))
     yield
 
 
